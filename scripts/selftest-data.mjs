@@ -56,7 +56,9 @@ const check = (label, cond, detail = '') => {
 
 /* ── 1. 品种目录 ── */
 console.log('\n  品种目录')
-check('目录 76 个品种（含氢氧化锂预留位）', CATALOG.length === 76, `n=${CATALOG.length}`)
+check('目录 76 个品种（含氢氧化锂）', CATALOG.length === 76, `n=${CATALOG.length}`)
+check('氢氧化锂 2026-11-26 上市后参与抓取', activeVarieties(new Date('2026-11-27T12:00:00+08:00')).some((v) => v.code === 'LI0'))
+check('氢氧化锂上市前仍为 upcoming', resolveCatalog(new Date('2026-11-25T12:00:00+08:00')).find((v) => v.code === 'LI0')?.effectiveStatus === 'upcoming')
 check('板块划分正确', ['oil', 'black', 'chem', 'nonferrous', 'precious', 'energy', 'agri', 'newenergy', 'other', 'cffex'].map((b) => CATALOG.filter((v) => (v.board ?? 'oil') === b).length).join(',') === '8,7,21,9,4,4,10,4,1,8', ['oil', 'black', 'chem', 'nonferrous', 'precious', 'energy', 'agri', 'newenergy', 'other', 'cffex'].map((b) => CATALOG.filter((v) => (v.board ?? 'oil') === b).length).join(','))
 const before = resolveCatalog(new Date('2026-11-11T12:00:00+08:00'))
 const after = resolveCatalog(new Date('2026-11-12T12:00:00+08:00'))
@@ -283,6 +285,45 @@ check('油粕比可用且约为 2', ym.available === true && Math.abs(ym.current
 check('油粕比带分位与 z', Number.isFinite(ym.percentile3y) && Number.isFinite(ym.z3y))
 const soySpread = spreads.find((s) => s.id === 'soy')
 check('葵油价差在缺数据时标记不可用', soySpread.available === false, soySpread.reason)
+
+/* ── 可执行转换价差：换算系数、成本、对冲手数、样本不足 ── */
+{
+  const makeBars = (base, wave = 0) => syntheticBars.map((b, i) => ({ ...b, c: base + Math.sin(i / 18) * wave }))
+  const arbMap = new Map([
+    ['PS0', makeBars(30000, 1200)],
+    ['SI0', makeBars(8000, 300)],
+    ['LI0', makeBars(70000, 800)],
+    ['LC0', makeBars(80500, 900)],
+    ['TA0', makeBars(6000, 200)],
+    ['PX0', makeBars(8000, 100)],
+  ])
+  const arbSpreads = computeSpreads(arbMap)
+  const siPs = arbSpreads.find((s) => s.id === 'si_ps')
+  const siPsExpected = arbMap.get('PS0').at(-1).c - 1.15 * arbMap.get('SI0').at(-1).c
+  check('硅料转换价差按 1.15 系数计算', siPs.current === Number(siPsExpected.toFixed(1)), String(siPs.current))
+  check('硅料理论对冲约 0.69 手工业硅', siPs.arb.hedge.lotsPerProductLot === 0.69, JSON.stringify(siPs.arb.hedge))
+  check('硅料套利给出往返成本和净空间', siPs.arb.cost.perProductLot > 0 && Number.isFinite(siPs.arb.stats.netEdgePerProductLot))
+  const pxTa = arbSpreads.find((s) => s.id === 'px_ta')
+  const pxTaExpected = arbMap.get('TA0').at(-1).c - 0.655 * arbMap.get('PX0').at(-1).c
+  check('PTA 加工价差按 0.655 系数计算', pxTa.current === Number(pxTaExpected.toFixed(1)), String(pxTa.current))
+  check('PTA 理论对冲约 0.655 手 PX', pxTa.arb.hedge.lotsPerProductLot === 0.655, JSON.stringify(pxTa.arb.hedge))
+  const liLc = arbSpreads.find((s) => s.id === 'li_lc')
+  const liLcExpected = arbMap.get('LI0').at(-1).c - 0.88 * arbMap.get('LC0').at(-1).c
+  check('锂盐转换价差按 0.88 系数计算', liLc.current === Number(liLcExpected.toFixed(1)), String(liLc.current))
+  check('锂盐理论对冲约 0.88 手碳酸锂', liLc.arb.hedge.lotsPerProductLot === 0.88, JSON.stringify(liLc.arb.hedge))
+
+  const shortMap = new Map([
+    ['LI0', syntheticBars.slice(0, 5).map((b) => ({ ...b, c: 70000 }))],
+    ['LC0', syntheticBars.slice(0, 5).map((b) => ({ ...b, c: 80500 }))],
+  ])
+  const shortArb = computeSpreads(shortMap).find((s) => s.id === 'li_lc')
+  check('锂盐样本不足时不生成方向', shortArb.arb.signal.status === 'insufficient' && shortArb.arb.signal.label === '样本不足')
+
+  const extremePsi = syntheticBars.map((b, i) => ({ ...b, c: i === syntheticBars.length - 1 ? 40000 : 30000 }))
+  const extremeSi = syntheticBars.map((b) => ({ ...b, c: 8000 }))
+  const extremeArb = computeSpreads(new Map([['PS0', extremePsi], ['SI0', extremeSi]])).find((s) => s.id === 'si_ps')
+  check('极端偏离覆盖成本时给出做空价差信号', extremeArb.arb.signal.actionable === true && extremeArb.arb.signal.status === 'short-product', JSON.stringify(extremeArb.arb.signal))
+}
 
 /* ── 汇总 ── */
 console.log(`\n  结果: ${pass} 通过 / ${fail} 失败`)

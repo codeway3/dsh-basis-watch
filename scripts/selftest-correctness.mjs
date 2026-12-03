@@ -782,14 +782,14 @@ group('中金所资讯源')
   check('能化默认排序：聚酯在聚烯烃前', chemOrder.indexOf('TA0') < chemOrder.indexOf('L0') && chemOrder.indexOf('PX0') < chemOrder.indexOf('TA0'), chemOrder.join(','))
   check('农产品默认排序：软商品/谷物/养殖/果品', sortByBoard('agri', allVarieties.filter((v) => v.board === 'agri')).map((v) => v.code).slice(0, 2).join(',') === 'SR0,CF0')
   check('LPG 属于能源板块', varietyOf('PG0').board === 'energy')
-  check('新能源排序：锂组在前且 LI 预留位在 LC 后', sortByBoard('newenergy', resolveCatalog().filter((v) => v.board === 'newenergy')).map((v) => v.code).join(',') === 'LC0,LI0,SI0,PS0')
+  check('新能源排序：锂组在前且 LI 在 LC 后', sortByBoard('newenergy', resolveCatalog().filter((v) => v.board === 'newenergy')).map((v) => v.code).join(',') === 'LC0,LI0,SI0,PS0')
   check('板块顺序：有色→贵金属→能源相邻', (() => { const ids = BOARDS.map((b) => b.id); return ids.indexOf('precious') === ids.indexOf('nonferrous') + 1 && ids.indexOf('energy') === ids.indexOf('precious') + 1 })())
   check('中金所默认排序：股指在国债前', sortByBoard('cffex', allVarieties.filter((v) => v.board === 'cffex')).map((v) => v.code).slice(0, 4).join(',') === 'IF0,IH0,IC0,IM0')
   check('玻璃按 72 折算到元/吨', varietyOf('FG0').spotScale === 72 && varietyOf('JD0').spotScale === 500 && varietyOf('LH0').spotScale === 1000)
   check('无现货品种有明确原因', varietyOf('CJ0').basisMode === 'none' && typeof varietyOf('CJ0').noBasisReason === 'string' && varietyOf('SH0').noBasisReason.length > 8)
   check('低流动性品种已移除', ['RR0', 'WR0', 'LG0', 'RS0'].every((code) => maybeVariety(code) === null))
-  check('氢氧化锂是预留位', varietyOf('LI0').status === 'upcoming' && varietyOf('LI0').listDate === undefined && varietyOf('LI0').board === 'newenergy')
-  check('预留位不参与抓取', !activeVarieties().some((v) => v.code === 'LI0'))
+  check('氢氧化锂已上市并带首合约', varietyOf('LI0').listDate === '2026-11-26' && varietyOf('LI0').firstContract === 'LI2706' && varietyOf('LI0').board === 'newenergy')
+  check('氢氧化锂进入抓取列表', activeVarieties().some((v) => v.code === 'LI0'))
 }
 
 /* 粮油网：全栏目失败必须抛错（此前内部迭代曾漏掉这条护栏） */

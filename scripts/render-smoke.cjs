@@ -203,12 +203,37 @@ if (page === undefined) {
   process.exit(1)
 }
 
+const arbSpread = {
+  id: 'si_ps',
+  board: 'newenergy',
+  label: '硅料转换价差',
+  note: '多晶硅 − 1.15×工业硅（元/吨）',
+  type: 'conversion',
+  available: true,
+  current: 21248.4,
+  percentile3y: 72,
+  z3y: 2.1,
+  sample: 120,
+  unit: '元/吨',
+  aLabel: '多晶硅',
+  bLabel: '工业硅',
+  arb: {
+    conversion: 1.15,
+    formula: '多晶硅 − 1.15×工业硅',
+    hedge: { lotsPerProductLot: 0.69, minLots: 1, text: '1 手多晶硅 / 0.69 手工业硅' },
+    cost: { perTon: 25.8, perProductLot: 77.4, assumption: '滑点按 1 跳/腿/边，手续费按 1 元/吨/腿/边；不含资金、仓储、交割与税费' },
+    stats: { edgeToMeanPerTon: 500, netEdgePerProductLot: 1267.8 },
+    signal: { status: 'short-product', label: '做空价差：空产品 / 多原料', actionable: true, threshold: 2, z: 2.1 },
+  },
+}
+
 const CONFIGS = [
   { label: '总览', component: plugin.__components.Overview, props: { onOpen: () => {}, preview: { ...overview, spreadsPreview: { ok: true, spreads: detail.spreads } } } },
   { label: '品种详情', component: plugin.__components.Detail, props: { code: 'M0', onBack: () => {}, preview: detail } },
   // 详情页必须保留顶部页签，否则换页要绕「返回总览」
   { label: '详情页（带导航）', component: plugin.__components.Page, props: { initialDetail: 'M0' } },
   { label: '套利', component: plugin.__components.Spreads, props: { preview: { ok: true, spreads: detail.spreads } } },
+  { label: '可执行套利', component: plugin.__components.Spreads, props: { board: 'newenergy', preview: { ok: true, spreads: [arbSpread] } } },
   {
     label: '跨期价差',
     component: plugin.__components.Spreads,
@@ -347,6 +372,10 @@ const uiChecks = (label, html) => {
     const missing = ['排序', '近月', '价差率', '年化'].filter((text) => !html.includes(text))
     return missing.length === 0 ? null : `缺少排序控件：${missing.join('/')}`
   }
+  if (label === '可执行套利') {
+    const missing = ['可执行套利', '理论对冲', '成本 / 净空间', '做空价差'].filter((text) => !html.includes(text))
+    return missing.length === 0 ? null : `缺少套利字段：${missing.join('/')}`
+  }
   if (label === '品种详情') {
     return html.includes('数据日期') ? null : '合约表缺少「数据日期」列'
   }
@@ -383,6 +412,7 @@ const expectByLabel = {
   品种详情: '跨期结构',
   '详情页（带导航）': '读取品种数据',
   套利: '跨品种价差',
+  可执行套利: '可执行套利',
   跨期价差: '合约对',
   资讯: '进口大豆',
   中金所总览: '中金所总览',

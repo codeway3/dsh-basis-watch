@@ -230,6 +230,21 @@ window.__ModuleLoader__.load({
       /* 单元格内上下两行：主数值 + 单位/比率 */
       .bw-stack{display:inline-flex;flex-direction:column;align-items:flex-end;line-height:1.3}
       .bw-stack-sub{font-size:10.5px;font-weight:400;color:var(--dsw-alias-label-quaternary,#6b7280)}
+      .bw-arb-formula{font-size:10.5px;font-weight:400;line-height:1.35;color:var(--dsw-alias-label-quaternary,#6b7280);margin-top:2px;white-space:normal}
+      .bw-table--arb td{vertical-align:top}
+      .bw-table--arb th:nth-child(1){width:22%}
+      .bw-table--arb th:nth-child(2){width:13%}
+      .bw-table--arb th:nth-child(3){width:12%}
+      .bw-table--arb th:nth-child(4){width:8%}
+      .bw-table--arb th:nth-child(5){width:18%}
+      .bw-table--arb th:nth-child(6){width:12%}
+      .bw-table--arb th:nth-child(7){width:15%}
+      @container bw (max-width:900px){
+        .bw-table--arb th:nth-child(6),.bw-table--arb td:nth-child(6){display:none}
+      }
+      @container bw (max-width:700px){
+        .bw-table--arb th:nth-child(7),.bw-table--arb td:nth-child(7){display:none}
+      }
       .bw-up{color:#c8553d}
       .bw-down{color:#3f8f5f}
       .bw-muted{color:var(--dsw-alias-label-quaternary,#6b7280)}
@@ -1664,6 +1679,114 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /**
+     * 可执行套利：转换价差 = 产品 − 转换系数×原料。
+     *
+     * 这里只做“统计回归 + 成本过滤”，不是无风险套利，也不代表历史回测收益。
+     * 理论对冲按合约吨数算，真实下单还要考虑最小手数、流动性、保证金与交割。
+     */
+    function ArbPanel({ rows }) {
+      if (!rows.length) return null
+      return h(
+        'div',
+        { className: 'bw-card' },
+        h(
+          'div',
+          { className: 'bw-card-head' },
+          h('span', { className: 'bw-card-title' }, '可执行套利（转换价差）'),
+          h('span', { className: 'bw-card-sub' }, '产品 − 转换系数×原料 · 2σ 信号 · 成本过滤'),
+        ),
+        h(
+          'table',
+          { className: 'bw-table bw-table--arb' },
+          h(
+            'thead',
+            null,
+            h(
+              'tr',
+              null,
+              h('th', null, '组合'),
+              h('th', null, '当前转换价差'),
+              h('th', { title: '当前值在近 3 年同一条转换价差中的位置；样本不足 20 天不计算' }, '3年分位'),
+              h('th', { title: '偏离近 3 年均值的标准差倍数；|z|≥2 才生成方向' }, 'z 值'),
+              h('th', null, '统计信号'),
+              h('th', { title: '按转换系数和合约吨数计算，未四舍五入到最小手数' }, '理论对冲'),
+              h('th', { title: '往返成本与到均值空间；净空间按 1 手产品合约计算' }, '成本 / 净空间'),
+            ),
+          ),
+          h(
+            'tbody',
+            null,
+            rows.map((s) => {
+              const a = s.arb
+              const canSignal = Number.isFinite(s.percentile3y)
+              return h(
+                'tr',
+                { key: s.id },
+                h(
+                  'td',
+                  null,
+                  s.label,
+                  h('div', { className: 'bw-arb-formula' }, a.formula),
+                  h('div', { className: 'bw-arb-formula', title: s.note }, s.note),
+                ),
+                h(
+                  'td',
+                  { className: 'bw-num' },
+                  Number.isFinite(s.current)
+                    ? h(
+                        'span',
+                        { className: 'bw-stack' },
+                        h('span', null, fmt(s.current, 0)),
+                        h('span', { className: 'bw-stack-sub' }, `元/吨 · n=${s.sample}`),
+                      )
+                    : h('span', { className: 'bw-muted' }, `样本不足（${s.sample} 天）`),
+                ),
+                h('td', null, canSignal ? h(PercentileBar, { value: s.percentile3y }) : h('span', { className: 'bw-muted' }, '—')),
+                h(
+                  'td',
+                  { className: 'bw-num ' + cls(s.z3y), title: canSignal ? `当前值偏离近 3 年均值 ${fmt(s.z3y, 2)} 个标准差` : undefined },
+                  canSignal ? fmt(s.z3y, 2) : '—',
+                ),
+                h(
+                  'td',
+                  null,
+                  h('span', { className: a.signal.actionable ? 'bw-tag' : 'bw-muted' }, a.signal.label),
+                  h('div', { className: 'bw-arb-formula' }, a.signal.actionable
+                    ? `到均值 ${fmt(a.stats.edgeToMeanPerTon, 0)} 元/吨，净 ${a.stats.netEdgePerProductLot > 0 ? '+' : ''}${fmt(a.stats.netEdgePerProductLot, 0)} 元/手`
+                    : canSignal ? `到均值 ${fmt(a.stats.edgeToMeanPerTon, 0)} 元/吨` : '等待 ≥20 个共同交易日'),
+                ),
+                h(
+                  'td',
+                  { className: 'bw-num' },
+                  h('span', { className: 'bw-stack' },
+                    h('span', null, a.hedge.text),
+                    h('span', { className: 'bw-stack-sub' }, `约 ${a.hedge.minLots} 手${s.bLabel || ''}`),
+                  ),
+                ),
+                h(
+                  'td',
+                  { className: 'bw-num' },
+                  h('span', { className: 'bw-stack' },
+                    h('span', null, `成本 ${fmt(a.cost.perProductLot, 0)} 元/手`),
+                    h('span', { className: 'bw-stack-sub ' + cls(a.stats.netEdgePerProductLot) }, canSignal ? `净 ${a.stats.netEdgePerProductLot > 0 ? '+' : ''}${fmt(a.stats.netEdgePerProductLot, 0)} 元/手` : '—'),
+                  ),
+                ),
+              )
+            }),
+          ),
+        ),
+        h(
+          'div',
+          { className: 'bw-legend' },
+          h('span', null, '价差 = 产品 − 转换系数×原料；正值越大表示产品相对原料越贵。'),
+          h('span', null, '信号：|z| ≥ 2 且到均值空间覆盖往返成本才给方向；做空价差 = 空产品/多原料，做多价差反之。'),
+          h('span', null, rows[0] ? rows[0].arb.cost.assumption : ''),
+          h('span', null, '成本与转换系数是估算值，会随地区、品位、合约和手续费变化；不构成交易建议。'),
+        ),
+      )
+    }
+
     function Spreads({ preview, reloadKey = 0, initialMode = null, initialCode = null, initialSort = null, board = 'oil' }) {
       const view = readView()
       const [mode, setMode] = useState(initialMode ?? view.spreadsMode)
@@ -1713,10 +1836,13 @@ window.__ModuleLoader__.load({
       }
 
       const rows = (data?.spreads ?? []).filter((s) => (s.board ?? 'oil') === board)
+      const arbRows = rows.filter((s) => s.arb)
+      const genericRows = rows.filter((s) => !s.arb)
       return h(
         'div',
         null,
-        h(
+        h(ArbPanel, { rows: arbRows }),
+        genericRows.length ? h(
           'div',
           { className: 'bw-card' },
           h(
@@ -1747,7 +1873,7 @@ window.__ModuleLoader__.load({
             h(
               'tbody',
               null,
-              rows.map((s) =>
+              genericRows.map((s) =>
                 h(
                   'tr',
                   { key: s.id },
@@ -1793,7 +1919,7 @@ window.__ModuleLoader__.load({
             h('span', null, 'z 值 = 当前值偏离近 3 年均值的标准差倍数；|z| > 2 通常视为统计上的异常。'),
             h('span', null, '分位是"当前值在近 3 年同一条价差序列中的位置"，只描述统计位置，不构成交易建议。'),
           ),
-        ),
+        ) : null,
       )
     }
 
@@ -2045,6 +2171,8 @@ window.__ModuleLoader__.load({
           { term: '金银比 / 铜铝比', text: '金银比 = 黄金(元/克)×1000 ÷ 白银(元/千克)，因为两者报价单位不同先换算到同一单位；铜铝比 = 沪铜 ÷ 沪铝。都是相对强弱的粗指标，不做方向判断。' },
           { term: '豆棕价差', text: '豆油 − 棕榈油。两者是最主要的替代油脂，价差走阔通常意味着豆油相对偏紧或棕榈油供应宽松。' },
           { term: '菜豆油价差 / 豆菜粕价差', text: '分别是 菜油 − 豆油、豆粕 − 菜粕，衡量同用途品种之间的相对强弱。' },
+          { term: 'PTA 加工价差 / 硅料转换价差 / 锂盐转换价差', text: '可执行价差口径：产品 − 转换系数×原料。PTA 按 PTA − 0.655×PX（1 吨 PTA 约耗 0.655 吨 PX）；硅料按多晶硅 − 1.15×工业硅（1 吨多晶硅约耗 1.15 吨工业硅）；锂盐按氢氧化锂 − 0.88×碳酸锂（1 吨氢氧化锂约需 0.88 吨碳酸锂）。转换系数是估算值，实际采购与品位会不同。' },
+          { term: '套利信号里的成本 / 净空间', text: '成本按 1 跳滑点/腿/边、1 元/吨手续费/腿/边估算，往返计算；净空间 = 到 3 年均值的距离 − 往返成本，按 1 手产品合约折算。不含资金、仓储、交割与税费，不是无风险收益。' },
           { term: '跨期结构', text: '同一品种不同交割月的价格排列。近月明显高于远月（backwardation）通常代表现货紧张；反过来（contango）说明库存充裕。' },
           { term: '季节性', text: '把每年同一天的走势叠在一起看。图中灰色带是历年同期的分位区间，白色实线是今年到目前的走势，虚线是历年同期中位数。' },
           { term: '外盘参考', text: '美豆、美豆粉、美豆油、马棕等外盘报价。只作为外围参考，不进入主图，也不参与基差计算。' },
@@ -2056,7 +2184,7 @@ window.__ModuleLoader__.load({
           { term: '数据来源', text: '行情与日线来自新浪财经；现货与基差来自生意社现期表；注册仓单来自东方财富；资讯来自中国粮油信息网；葵油现货用 Mysteel 多地贸易商报价均价（非交易所现货基准）。' },
           { term: '为什么豆二没有基差', text: '生意社现期表只收录豆一、豆粕、豆油、菜籽粕、菜籽油、棕榈油等品名，不含豆二（进口大豆）。没有现货价就算不出基差，需要单独的进口大豆分销价来源，所以这里显示"无现货源"而不是填 0。' },
           { term: '为什么葵油暂无数据', text: '葵花籽油期货 2026-11-12 才在郑商所上市（代码 SO），之前没有期货价；现货用 Mysteel 报价先积累着。' },
-          { term: '为什么氢氧化锂显示待上市', text: '广期所已发布氢氧化锂期货合约（交易代码 LI，1 吨/手，1–12 月），但上市交易时间另行通知。这里先预留槽位，上市后补上上市日就会自动开始抓取。' },
+          { term: '氢氧化锂为什么没有基差', text: '氢氧化锂期货于 2026-11-26 上市（广期所 LI，1 吨/手，最小变动 20 元/吨），已开始抓取行情；目前没有公开现货报价源，因此基差暂不计算。' },
           { term: '能源的「内外价差」是什么', text: '原油 SC、燃料油 FU、低硫 LU 在国内没有公开可比的现货报价，所以现货腿用 Brent × USD/CNY × 桶吨系数折算（SC 1 桶 = 1，FU/LU 1 吨 ≈ 6.35 桶）。页面把这一列叫「内外价差」而不是基差，负值表示国内期货低于折算价。' },
           { term: '其他板块的集运现货是什么', text: '集运欧线 EC 的现货腿是上海航交所的 SCFIS 欧线结算运价指数，每周一更新一次（周度），不是每天都有新值；样本天数按周累积，分位需要更长时间才有统计意义。' },
           { term: '棉花棉纱、工业硅为什么基差偏高', text: '这些品种的现货报价与期货标的品级不同（棉花 3128B、棉纱普梳 32S、工业硅 553），基差水平天然偏高；分位仍在自己同口径的历史里比较，只做相对位置，不跨品种比较绝对值。' },

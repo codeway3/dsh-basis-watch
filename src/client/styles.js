@@ -130,6 +130,21 @@
       /* 单元格内上下两行：主数值 + 单位/比率 */
       .bw-stack{display:inline-flex;flex-direction:column;align-items:flex-end;line-height:1.3}
       .bw-stack-sub{font-size:10.5px;font-weight:400;color:var(--dsw-alias-label-quaternary,#6b7280)}
+      .bw-arb-formula{font-size:10.5px;font-weight:400;line-height:1.35;color:var(--dsw-alias-label-quaternary,#6b7280);margin-top:2px;white-space:normal}
+      .bw-table--arb td{vertical-align:top}
+      .bw-table--arb th:nth-child(1){width:22%}
+      .bw-table--arb th:nth-child(2){width:13%}
+      .bw-table--arb th:nth-child(3){width:12%}
+      .bw-table--arb th:nth-child(4){width:8%}
+      .bw-table--arb th:nth-child(5){width:18%}
+      .bw-table--arb th:nth-child(6){width:12%}
+      .bw-table--arb th:nth-child(7){width:15%}
+      @container bw (max-width:900px){
+        .bw-table--arb th:nth-child(6),.bw-table--arb td:nth-child(6){display:none}
+      }
+      @container bw (max-width:700px){
+        .bw-table--arb th:nth-child(7),.bw-table--arb td:nth-child(7){display:none}
+      }
       .bw-up{color:#c8553d}
       .bw-down{color:#3f8f5f}
       .bw-muted{color:var(--dsw-alias-label-quaternary,#6b7280)}

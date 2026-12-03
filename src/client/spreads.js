@@ -129,6 +129,114 @@
       )
     }
 
+    /**
+     * 可执行套利：转换价差 = 产品 − 转换系数×原料。
+     *
+     * 这里只做“统计回归 + 成本过滤”，不是无风险套利，也不代表历史回测收益。
+     * 理论对冲按合约吨数算，真实下单还要考虑最小手数、流动性、保证金与交割。
+     */
+    function ArbPanel({ rows }) {
+      if (!rows.length) return null
+      return h(
+        'div',
+        { className: 'bw-card' },
+        h(
+          'div',
+          { className: 'bw-card-head' },
+          h('span', { className: 'bw-card-title' }, '可执行套利（转换价差）'),
+          h('span', { className: 'bw-card-sub' }, '产品 − 转换系数×原料 · 2σ 信号 · 成本过滤'),
+        ),
+        h(
+          'table',
+          { className: 'bw-table bw-table--arb' },
+          h(
+            'thead',
+            null,
+            h(
+              'tr',
+              null,
+              h('th', null, '组合'),
+              h('th', null, '当前转换价差'),
+              h('th', { title: '当前值在近 3 年同一条转换价差中的位置；样本不足 20 天不计算' }, '3年分位'),
+              h('th', { title: '偏离近 3 年均值的标准差倍数；|z|≥2 才生成方向' }, 'z 值'),
+              h('th', null, '统计信号'),
+              h('th', { title: '按转换系数和合约吨数计算，未四舍五入到最小手数' }, '理论对冲'),
+              h('th', { title: '往返成本与到均值空间；净空间按 1 手产品合约计算' }, '成本 / 净空间'),
+            ),
+          ),
+          h(
+            'tbody',
+            null,
+            rows.map((s) => {
+              const a = s.arb
+              const canSignal = Number.isFinite(s.percentile3y)
+              return h(
+                'tr',
+                { key: s.id },
+                h(
+                  'td',
+                  null,
+                  s.label,
+                  h('div', { className: 'bw-arb-formula' }, a.formula),
+                  h('div', { className: 'bw-arb-formula', title: s.note }, s.note),
+                ),
+                h(
+                  'td',
+                  { className: 'bw-num' },
+                  Number.isFinite(s.current)
+                    ? h(
+                        'span',
+                        { className: 'bw-stack' },
+                        h('span', null, fmt(s.current, 0)),
+                        h('span', { className: 'bw-stack-sub' }, `元/吨 · n=${s.sample}`),
+                      )
+                    : h('span', { className: 'bw-muted' }, `样本不足（${s.sample} 天）`),
+                ),
+                h('td', null, canSignal ? h(PercentileBar, { value: s.percentile3y }) : h('span', { className: 'bw-muted' }, '—')),
+                h(
+                  'td',
+                  { className: 'bw-num ' + cls(s.z3y), title: canSignal ? `当前值偏离近 3 年均值 ${fmt(s.z3y, 2)} 个标准差` : undefined },
+                  canSignal ? fmt(s.z3y, 2) : '—',
+                ),
+                h(
+                  'td',
+                  null,
+                  h('span', { className: a.signal.actionable ? 'bw-tag' : 'bw-muted' }, a.signal.label),
+                  h('div', { className: 'bw-arb-formula' }, a.signal.actionable
+                    ? `到均值 ${fmt(a.stats.edgeToMeanPerTon, 0)} 元/吨，净 ${a.stats.netEdgePerProductLot > 0 ? '+' : ''}${fmt(a.stats.netEdgePerProductLot, 0)} 元/手`
+                    : canSignal ? `到均值 ${fmt(a.stats.edgeToMeanPerTon, 0)} 元/吨` : '等待 ≥20 个共同交易日'),
+                ),
+                h(
+                  'td',
+                  { className: 'bw-num' },
+                  h('span', { className: 'bw-stack' },
+                    h('span', null, a.hedge.text),
+                    h('span', { className: 'bw-stack-sub' }, `约 ${a.hedge.minLots} 手${s.bLabel || ''}`),
+                  ),
+                ),
+                h(
+                  'td',
+                  { className: 'bw-num' },
+                  h('span', { className: 'bw-stack' },
+                    h('span', null, `成本 ${fmt(a.cost.perProductLot, 0)} 元/手`),
+                    h('span', { className: 'bw-stack-sub ' + cls(a.stats.netEdgePerProductLot) }, canSignal ? `净 ${a.stats.netEdgePerProductLot > 0 ? '+' : ''}${fmt(a.stats.netEdgePerProductLot, 0)} 元/手` : '—'),
+                  ),
+                ),
+              )
+            }),
+          ),
+        ),
+        h(
+          'div',
+          { className: 'bw-legend' },
+          h('span', null, '价差 = 产品 − 转换系数×原料；正值越大表示产品相对原料越贵。'),
+          h('span', null, '信号：|z| ≥ 2 且到均值空间覆盖往返成本才给方向；做空价差 = 空产品/多原料，做多价差反之。'),
+          h('span', null, rows[0] ? rows[0].arb.cost.assumption : ''),
+          h('span', null, '成本与转换系数是估算值，会随地区、品位、合约和手续费变化；不构成交易建议。'),
+        ),
+      )
+    }
+
     function Spreads({ preview, reloadKey = 0, initialMode = null, initialCode = null, initialSort = null, board = 'oil' }) {
       const view = readView()
       const [mode, setMode] = useState(initialMode ?? view.spreadsMode)
@@ -178,10 +286,13 @@
       }
 
       const rows = (data?.spreads ?? []).filter((s) => (s.board ?? 'oil') === board)
+      const arbRows = rows.filter((s) => s.arb)
+      const genericRows = rows.filter((s) => !s.arb)
       return h(
         'div',
         null,
-        h(
+        h(ArbPanel, { rows: arbRows }),
+        genericRows.length ? h(
           'div',
           { className: 'bw-card' },
           h(
@@ -212,7 +323,7 @@
             h(
               'tbody',
               null,
-              rows.map((s) =>
+              genericRows.map((s) =>
                 h(
                   'tr',
                   { key: s.id },
@@ -258,7 +369,7 @@
             h('span', null, 'z 值 = 当前值偏离近 3 年均值的标准差倍数；|z| > 2 通常视为统计上的异常。'),
             h('span', null, '分位是"当前值在近 3 年同一条价差序列中的位置"，只描述统计位置，不构成交易建议。'),
           ),
-        ),
+        ) : null,
       )
     }
 

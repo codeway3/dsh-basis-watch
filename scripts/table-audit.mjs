@@ -58,6 +58,18 @@ const spreads = [
   { id: 'yp', label: '豆棕价差', note: '豆油 − 棕榈油', type: 'diff', available: true, current: -31, percentile3y: 83, z3y: 0.94, min3y: -900, max3y: 400, spark: [-100, -60, -31] },
   { id: 'soy', label: '葵豆油价差', note: '葵油 − 豆油', type: 'diff', available: false, reason: '缺少数据' },
 ]
+const arbSpread = {
+  id: 'si_ps', board: 'newenergy', label: '硅料转换价差', note: '多晶硅 − 1.15×工业硅（元/吨）',
+  type: 'conversion', available: true, current: 21248.4, percentile3y: 72, z3y: 2.1, sample: 120, unit: '元/吨',
+  aLabel: '多晶硅', bLabel: '工业硅',
+  arb: {
+    conversion: 1.15, formula: '多晶硅 − 1.15×工业硅',
+    hedge: { lotsPerProductLot: 0.69, minLots: 1, text: '1 手多晶硅 / 0.69 手工业硅' },
+    cost: { perTon: 25.8, perProductLot: 77.4, assumption: '滑点按 1 跳/腿/边，手续费按 1 元/吨/腿/边；不含资金、仓储、交割与税费' },
+    stats: { edgeToMeanPerTon: 500, netEdgePerProductLot: 1267.8 },
+    signal: { status: 'short-product', label: '做空价差：空产品 / 多原料', actionable: true, threshold: 2, z: 2.1 },
+  },
+}
 const detail = {
   ok: true,
   variety: { code: 'M0', name: '豆粕', exchange: 'DCE', effectiveStatus: 'active' },
@@ -126,6 +138,7 @@ const CASES = [
   }],
   ['品种详情', plugin.__components.Detail, { code: 'M0', onBack: () => {}, preview: detail }],
   ['套利', plugin.__components.Spreads, { preview: { ok: true, spreads } }],
+  ['可执行套利', plugin.__components.Spreads, { board: 'newenergy', preview: { ok: true, spreads: [arbSpread] } }],
   ['跨期', plugin.__components.TermPanel, { rows: termRows, code: 'M0', onSelect: () => {} }],
 ]
 

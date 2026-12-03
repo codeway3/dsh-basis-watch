@@ -7,7 +7,7 @@ for **basis / discount**, **cross-variety spreads**, **term structure** and **wa
 
 Release: **0.2.1** — see [CHANGELOG](CHANGELOG.md).
 
-Ten boards ship today (76 varieties, including a reserved lithium-hydroxide slot):
+Ten boards ship today (76 varieties, including lithium hydroxide):
 
 - **油脂油料 (oilseeds)** — soybean meal / soybean oil / palm oil / rapeseed oil / rapeseed meal /
   soybean No.1 / soybean No.2 / sunflower oil: basis = spot − futures, plus receipts.
@@ -21,8 +21,8 @@ Ten boards ship today (76 varieties, including a reserved lithium-hydroxide slot
 - **农产品 (agri)** — sugar / cotton / cotton yarn / corn / corn starch / eggs / hogs / red dates /
   apples / peanuts (eggs and hogs are converted to futures units).
 - **贵金属 (precious)** — gold / silver / platinum / palladium, plus the gold-silver ratio.
-- **新能源 (new energy)** — lithium carbonate / industrial silicon / polysilicon (GFEX); lithium
-  hydroxide LI is reserved as an upcoming slot (contract published, listing date TBD).
+- **新能源 (new energy)** — lithium carbonate / industrial silicon / polysilicon / lithium hydroxide
+  (GFEX; LI listed 2026-11-26, 1 t/lot, 20 yuan/t tick).
 - **能源 (energy)** — crude SC, LPG PG, fuel oil FU, low-sulphur fuel oil LU: no comparable onshore spot,
   so the "basis" is a **Brent × USD/CNY × factor** conversion, clearly labelled as such.
 - **其他 (misc)** — a misc bucket for loosely-related contracts; currently containerised freight EC
@@ -56,8 +56,14 @@ local files, so the UI keeps working offline and history is never silently rewri
 - **Boards** — header-level dropdown across all ten boards; warehouse-receipt data is hidden for CFFEX and
   every board keeps its own news feed
 - **Spreads** page has two modes: **cross-variety** (oil/meal ratio, soybean-palm, rapeseed-soybean oil,
-  soybean vs rapeseed meal) and **calendar spread** (contracts picked by open interest each day, **any two
+  soybean vs rapeseed meal, PTA processing spread, plus SI/PS and LI/LC conversion spreads on the
+  new-energy board) and **calendar spread** (contracts picked by open interest each day, **any two
   months paired**, with spread = near − far / spread rate / annualized carry / same-pair percentile)
+- **Executable arbitrage** (oil chemicals + new energy): product − conversion factor × input, with
+  3-year percentile, z-score, direction signal, theoretical hedge lots, round-trip cost and net edge.
+  PTA uses `TA − 0.655×PX`; silicon uses `PS − 1.15×SI`; lithium salts use `LI − 0.88×LC`; costs
+  assume one tick of slippage per leg per side and CNY 1/t fee per leg per side, excluding funding,
+  storage, delivery and taxes. Conversion factors are estimates, not a risk-free arbitrage.
 - **Inventory / News** pages; news follows the active board and tag (CFFEX shows exchange notices + filtered flashes)
 - **Agent tools** (read-only): `oils_overview`, `oils_detail`, `oils_spreads`, `oils_term`, `oils_news`
 - Adaptive layout and hand-drawn SVG charts (zero chart dependencies); plugin title/description are
@@ -106,6 +112,7 @@ Data lives outside the repository, under `<DSH_HOME>/dsh-basis-watch/data/`
 | Basis | 100ppi spot vs the **specific contract** (e.g. 2611), not the continuous series | differs from the main-contract price (≈ 94 CNY in Nov 2026) |
 | Index-futures discount (CFFEX) | future close − index close, annualized by natural days to the main contract's third-Friday expiry | dividend season (Jun–Aug) makes the discount jump; percentile is of the historical discount series |
 | Treasury futures basis | not computed | requires CTD/IRR from deliverable bonds, no free feed; only term structure and calendar spreads are shown |
+| Conversion spread (oil chemicals / new energy) | product − conversion factor × input; 3-year percentile/z; 2σ signal filtered by round-trip cost | conversion factors and costs are estimates; no funding/storage/delivery/tax; LI needs ≥20 common days before a percentile exists |
 | Trading calendar | built-in 2024–2027 CN holidays; scheduling uses Asia/Shanghai | 2028+ is approximated by weekdays and flagged via `/status` |
 | Data time | `asOf` = source timestamp, `fetchedAt` = our fetch time | quotes refresh every 15 min, basis once per trading day |
 
