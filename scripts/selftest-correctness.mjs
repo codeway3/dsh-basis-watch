@@ -873,5 +873,55 @@ group('结果缓存契约')
   check('隔离后 storeA 仍可重建', priceOf(buildOverview(storeA, at)) === 1111)
 }
 
+group('换月缺参考价：标记 approx 或 unmatched，不静默跳过')
+{
+  const main = [
+    { d: '2026-01-05', c: 100 }, { d: '2026-01-06', c: 102 },
+    { d: '2026-01-07', c: 104 }, { d: '2026-01-08', c: 206 },
+  ]
+  const legs = [
+    { code: 'T2601', bars: [
+      { d: '2026-01-05', c: 100, v: 10 }, { d: '2026-01-06', c: 102, v: 10 },
+      { d: '2026-01-08', c: 106, v: 10 },
+    ] },
+    { code: 'T2603', bars: [{ d: '2026-01-08', c: 206, v: 20 }] },
+  ]
+  const adj = buildAdjusted(main, legs)
+  check('参考日缺价仍记录换月', adj.rolls.length === 1, JSON.stringify(adj.rolls))
+  check('使用换月日旧腿收盘并标 approx', adj.rolls[0]?.approx === true && adj.rolls[0]?.gapRef === '2026-01-08', JSON.stringify(adj.rolls[0]))
+  check('approx 换月 ratio 仍有限', Number.isFinite(adj.rolls[0]?.ratio), String(adj.rolls[0]?.ratio))
+  check('approx 换月不计入 unmatched', adj.coverage.unmatchedRolls === 0, String(adj.coverage.unmatchedRolls))
+
+  const noOld = buildAdjusted(main, [
+    { code: 'T2601', bars: [{ d: '2026-01-05', c: 100, v: 10 }, { d: '2026-01-06', c: 102, v: 10 }] },
+    { code: 'T2603', bars: [{ d: '2026-01-08', c: 206, v: 20 }] },
+  ])
+  check('两腿都取不到价时保留 unmatched 换月', noOld.rolls.length === 1 && noOld.rolls[0]?.unmatched === true, JSON.stringify(noOld.rolls))
+  check('unmatched ratio 显式为 null', noOld.rolls[0]?.ratio === null)
+  check('coverage 统计 unmatchedRolls', noOld.coverage.unmatchedRolls === 1, String(noOld.coverage.unmatchedRolls))
+}
+
+group('数据集分片：新旧 meta 兼容、分片优先')
+{
+  const root = tmpRoot()
+  const store = createStore({ root })
+  store.ensure()
+  store.updateDataset('alpha', { status: 'ok', watermark: 'a1' })
+  const shard = path.join(root, 'meta', 'datasets', 'alpha.json')
+  check('updateDataset 写分片', fs.existsSync(shard))
+  check('dataset 读分片', store.dataset('alpha')?.watermark === 'a1')
+  check('listDatasets 含分片', store.listDatasets().alpha?.status === 'ok')
+
+  // 旧 meta.json 里的 datasets 作为 fallback；同 key 分片优先。
+  const metaPath = path.join(root, 'meta.json')
+  const raw = fs.existsSync(metaPath) ? JSON.parse(fs.readFileSync(metaPath, 'utf8')) : {}
+  raw.datasets = { legacy: { status: 'old' }, alpha: { status: 'stale' } }
+  fs.writeFileSync(metaPath, JSON.stringify(raw))
+  check('旧 datasets 可读', store.dataset('legacy')?.status === 'old')
+  check('同 key 以分片为准', store.dataset('alpha')?.status === 'ok')
+  check('meta 不重复计数', Object.keys(store.meta().datasets).sort().join(',') === 'alpha,legacy', Object.keys(store.meta().datasets).join(','))
+  fs.rmSync(root, { recursive: true, force: true })
+}
+
 console.log(`\n  结果: ${pass} 通过 / ${fail} 失败`)
 if (fail > 0) process.exitCode = 1
