@@ -14,7 +14,8 @@ import path from 'node:path'
 
 const { createStore } = await import('../lib/store.js')
 const { runJob, shouldSkip, jobLockStatus } = await import('../lib/jobs.js')
-const { acquireLock } = await import('../lib/lock.js')
+const { acquireLock, lockStatus } = await import('../lib/lock.js')
+const { getBytes } = await import('../lib/http.js')
 const cal = await import('../lib/calendar.js')
 const sources = await import('../lib/sources.js')
 const { buildDetail, buildOverview, freshness, registerRoutes } = await import('../lib/routes.js')
@@ -922,6 +923,40 @@ group('数据集分片：新旧 meta 兼容、分片优先')
   check('meta 不重复计数', Object.keys(store.meta().datasets).sort().join(',') === 'alpha,legacy', Object.keys(store.meta().datasets).join(','))
   fs.rmSync(root, { recursive: true, force: true })
 }
+
+group('锁：pid 优先、token 与 HTTP 4xx 不重试')
+{
+  const root = tmpRoot()
+  fs.mkdirSync(path.join(root, 'locks'), { recursive: true })
+  const file = path.join(root, 'locks', 'manual.lock')
+  const now = Date.now()
+  const host = os.hostname()
+  fs.writeFileSync(file, JSON.stringify({ pid: process.pid, at: now - 2 * 60 * 60 * 1000, host, token: 'alive' }))
+  check('活 pid 不因 TTL 被判陈旧', lockStatus(root, 'manual', 30 * 60 * 1000).stale === false)
+  fs.writeFileSync(file, JSON.stringify({ pid: 999999, at: now, host, token: 'dead' }))
+  check('死 pid 判陈旧', lockStatus(root, 'manual', 30 * 60 * 1000).stale === true)
+  fs.writeFileSync(file, JSON.stringify({ pid: process.pid, at: now - 25 * 60 * 60 * 1000, host, token: 'old' }))
+  check('超过 24h 的活 pid 仍兜底判陈旧', lockStatus(root, 'manual', 30 * 60 * 1000).stale === true)
+
+  const held = acquireLock(root, 'token-test')
+  fs.writeFileSync(held.file, JSON.stringify({ pid: process.pid, at: Date.now(), host, token: 'other' }))
+  held.release()
+  check('token 不匹配的 release 不删锁', fs.existsSync(held.file))
+  fs.rmSync(root, { recursive: true, force: true })
+}
+
+await (async () => {
+  const realFetch = globalThis.fetch
+  let calls = 0
+  globalThis.fetch = async () => {
+    calls += 1
+    return { ok: false, status: 404, arrayBuffer: async () => new ArrayBuffer(0) }
+  }
+  let threw = false
+  try { await getBytes('https://example.invalid/not-found') } catch { threw = true }
+  globalThis.fetch = realFetch
+  check('HTTP 404 不重试', threw && calls === 1, `calls=${calls}`)
+})()
 
 console.log(`\n  结果: ${pass} 通过 / ${fail} 失败`)
 if (fail > 0) process.exitCode = 1

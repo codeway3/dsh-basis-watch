@@ -79,7 +79,7 @@ cd dsh-basis-watch
 dsh plugin --profile web add link:$PWD
 ```
 
-Requires **DSH ≥ 0.1.7-rc.2** and **Node.js ≥ 22**. No runtime dependencies; `react` is provided by
+Requires **DSH 0.2.2-rc.5** and **Node.js ≥ 22**. No runtime dependencies; `react` is provided by
 the host. Restart `dsh web` after installing.
 
 Data lives outside the repository, under `<DSH_HOME>/dsh-basis-watch/data/`

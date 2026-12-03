@@ -60,7 +60,7 @@ cd dsh-basis-watch
 dsh plugin --profile web add link:$PWD
 ```
 
-需要 **DSH ≥ 0.1.7-rc.2**、**Node.js ≥ 22**；无运行时依赖，`react` 由宿主提供。安装后重启
+需要 **DSH 0.2.2-rc.5**、**Node.js ≥ 22**；无运行时依赖，`react` 由宿主提供。安装后重启
 `dsh web`。
 
 数据落在仓库之外：`<DSH_HOME>/dsh-basis-watch/data/`

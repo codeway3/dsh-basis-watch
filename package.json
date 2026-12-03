@@ -23,7 +23,7 @@
     },
     "compatibility": {
       "dshReleases": {
-        "0.1.7-rc.2": "compatible"
+        "0.2.2-rc.5": "compatible"
       }
     }
   },
@@ -41,10 +41,10 @@
   ],
   "engines": {
     "node": ">=22",
-    "dsh": ">=0.1.7-rc.2"
+    "dsh": "0.2.2-rc.5"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh": ">=0.1.7-rc.2"
+    "@deepseek-ai/dsh": "0.2.2-rc.5"
   },
   "license": "MIT",
   "repository": {
