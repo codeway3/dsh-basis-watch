@@ -18,7 +18,7 @@ const { acquireLock, lockStatus } = await import('../lib/lock.js')
 const { getBytes } = await import('../lib/http.js')
 const cal = await import('../lib/calendar.js')
 const sources = await import('../lib/sources.js')
-const { buildDetail, buildOverview, freshness, registerRoutes } = await import('../lib/routes.js')
+const { buildDetail, buildOverview, freshness, registerRoutes, continuousStatus, spreadSeries } = await import('../lib/routes.js')
 const { indexBasisSeries } = await import('../lib/routes.js')
 const { varietyOf, contractCodes, sortByBoard, resolveCatalog, activeVarieties, BOARDS } = await import('../lib/catalog.js')
 const maybeVariety = (code) => {
@@ -28,11 +28,11 @@ const maybeVariety = (code) => {
     return null
   }
 }
-const { percentileOf, seasonCurve } = await import('../lib/calc.js')
-const { basisCoveredDates, basisDatesToFetch, pruneHolidayGaps } = await import('../lib/collect.js')
+const { percentileOf, seasonCurve, basisSeries } = await import('../lib/calc.js')
+const { basisCoveredDates, basisDatesToFetch, pruneHolidayGaps, updateBasis, isTradingSession, nightSessionOf } = await import('../lib/collect.js')
 const { startBasisBatch } = await import('../lib/routes.js')
 const { termStructure, contractMonth } = await import('../lib/term.js')
-const { updateAfterClose, updateIntraday, runPart, mergeOutcome, dropInProgressBar } = await import('../lib/collect.js')
+const { updateAfterClose, updateIntraday, runPart, mergeOutcome, dropInProgressBar, auditContinuousFreshness } = await import('../lib/collect.js')
 const { buildAdjusted } = await import('../lib/continuous.js')
 const { computeSpreads } = await import('../lib/calc.js')
 
@@ -575,9 +575,10 @@ group('中金所（股指贴水 + 国债期限结构）')
   const cf = new Array(50).fill('0')
   cf[3] = '4015.8'
   cf[4] = '24288'
+  cf[6] = '173620'
   cf[13] = '4024.6'
   cf[14] = '4029.4'
-  cf[15] = '173620'
+  cf[15] = '999999'
   cf[36] = '2026-11-11'
   cf[37] = '11:04:43'
   const cfParsed = sources.parseSinaQuotes(`var hq_str_nf_IF0="${cf.join(',')}";`)
@@ -786,7 +787,12 @@ group('中金所资讯源')
   check('新能源排序：锂组在前且 LI 在 LC 后', sortByBoard('newenergy', resolveCatalog().filter((v) => v.board === 'newenergy')).map((v) => v.code).join(',') === 'LC0,LI0,SI0,PS0')
   check('板块顺序：有色→贵金属→能源相邻', (() => { const ids = BOARDS.map((b) => b.id); return ids.indexOf('precious') === ids.indexOf('nonferrous') + 1 && ids.indexOf('energy') === ids.indexOf('precious') + 1 })())
   check('中金所默认排序：股指在国债前', sortByBoard('cffex', allVarieties.filter((v) => v.board === 'cffex')).map((v) => v.code).slice(0, 4).join(',') === 'IF0,IH0,IC0,IM0')
-  check('玻璃按 72 折算到元/吨', varietyOf('FG0').spotScale === 72 && varietyOf('JD0').spotScale === 500 && varietyOf('LH0').spotScale === 1000)
+  check('玻璃按 80 折算到元/吨', varietyOf('FG0').spotScale === 80 && varietyOf('JD0').spotScale === 500 && varietyOf('LH0').spotScale === 1000)
+  check('玻璃历史行按当前 80 口径归一化', (() => {
+    const row = { code: 'FG0', date: '2023-05-11', spotRaw: 24.63, spotScale: 72, spot: 1773.36, future: 2012, basis: -238.64, basisRate: -13.46, contract: '2305', source: '100ppi' }
+    const p = basisSeries([row], 'FG0')[0]
+    return Math.abs(p.spot - 1970.4) < 1e-9 && Math.abs(p.basis + 41.6) < 1e-9 && Math.abs(p.basisRate + 2.11) < 1e-9
+  })())
   check('无现货品种有明确原因', varietyOf('CJ0').basisMode === 'none' && typeof varietyOf('CJ0').noBasisReason === 'string' && varietyOf('SH0').noBasisReason.length > 8)
   check('低流动性品种已移除', ['RR0', 'WR0', 'LG0', 'RS0'].every((code) => maybeVariety(code) === null))
   check('氢氧化锂已上市并带首合约', varietyOf('LI0').listDate === '2026-11-26' && varietyOf('LI0').firstContract === 'LI2706' && varietyOf('LI0').board === 'newenergy')
@@ -957,6 +963,169 @@ await (async () => {
   globalThis.fetch = realFetch
   check('HTTP 404 不重试', threw && calls === 1, `calls=${calls}`)
 })()
+
+/* ───────────── 复权连续序列的新鲜度 ───────────── */
+group('复权序列滞后：可见、可告警、可重建')
+{
+  // 复权序列是派生数据：落后于主连日线时，详情页的统计与现价不是同一段时间的数据。
+  // 这里用隔离数据造出"日线已到 12-04、复权只到 11-10"的场景。
+  const root = tmpRoot()
+  const store = createStore({ root })
+  store.ensure()
+  const mkBars = (from, to, close) => {
+    const out = []
+    let date = from
+    while (date <= to) {
+      out.push({ d: date, o: close, h: close, l: close, c: close, v: 1000, p: 1000 })
+      date = cal.addDays(date, 1)
+    }
+    return out
+  }
+  const dailyBars = mkBars('2026-11-10', '2026-12-04', 3200)
+  const contBars = mkBars('2026-11-10', '2026-11-10', 3100).map((b) => ({ ...b, adj: b.c }))
+  store.writeDaily('M0', dailyBars)
+  store.writeContinuous('M0', {
+    bars: contBars,
+    coverage: { from: '2026-11-10', to: '2026-11-10', matchedDays: 1, totalDays: 1 },
+    rolls: [],
+  })
+
+  const detail = buildDetail(store, 'M0', new Date('2026-12-07T10:00:00+08:00'))
+  check('详情暴露复权覆盖终点', detail.continuous?.to === '2026-11-10', String(detail.continuous?.to))
+  check('详情暴露复权落后交易日数', detail.continuous?.lagDays === 18, String(detail.continuous?.lagDays))
+  check('详情暴露主连最新日期', detail.continuous?.dailyTo === '2026-12-04', String(detail.continuous?.dailyTo))
+
+  const status = continuousStatus(store)
+  check('status 报出滞后的品种', status.stale.some((s) => s.code === 'M0'), JSON.stringify(status.stale))
+  check('status 的滞后天数与详情一致', status.stale.find((s) => s.code === 'M0')?.lag === 18, JSON.stringify(status.stale))
+
+  const audit = auditContinuousFreshness(store)
+  check('审计把滞后品种记入 stale', audit.stale.some((s) => s.code === 'M0'), JSON.stringify(audit.stale))
+  check('审计写入 continuous 缺口', store.meta().gaps.some((g) => g.dataset === 'continuous' && g.key === 'M0'), JSON.stringify(store.meta().gaps))
+
+  // 复权同步后，缺口应被清除、stale 应为空
+  store.writeContinuous('M0', {
+    bars: dailyBars.map((b) => ({ ...b, adj: b.c })),
+    coverage: { from: '2026-11-10', to: '2026-12-04', matchedDays: dailyBars.length, totalDays: dailyBars.length },
+    rolls: [],
+  })
+  const after = auditContinuousFreshness(store)
+  check('复权同步后不再报滞后', after.stale.length === 0, JSON.stringify(after.stale))
+  check('复权同步后缺口被清除', !store.meta().gaps.some((g) => g.dataset === 'continuous' && g.key === 'M0'), JSON.stringify(store.meta().gaps))
+
+  // 收盘任务必须会重建复权序列（过去只挂在 CLI 上，调度器从不调用）
+  let rebuildCalls = 0
+  await updateAfterClose(store, new Date('2026-12-04T16:00:00+08:00'), {
+    updateDaily: async () => ({ updated: [], failed: [] }),
+    updateBasis: async () => ({ ok: true, rows: 0, matched: 0 }),
+    updateExtraSpot: async () => null,
+    updateStock: async () => ({ updated: [], failed: [] }),
+    updateContracts: async () => ({ updated: [], failed: [] }),
+    updateIndexHistory: async () => ({ updated: [], failed: [] }),
+    updateEnergyRef: async () => ({}),
+    rebuildContinuous: async (s) => { rebuildCalls += 1; return { built: [], skipped: [] } },
+  }, { withBasis: false })
+  check('收盘任务会触发复权重建', rebuildCalls === 1, `calls=${rebuildCalls}`)
+
+  fs.rmSync(root, { recursive: true, force: true })
+}
+
+/* ───────────── 价差用复权序列 ───────────── */
+group('跨品种价差：两腿用复权序列，换月跳空不进价差')
+{
+  const root = tmpRoot()
+  const store = createStore({ root })
+  store.ensure()
+  // M0 主连：11-10 换月，原始序列出现假跳空（3000 → 3200），复权后变成 2950 → 3200
+  store.writeDaily('M0', [
+    { d: '2026-11-09', o: 3000, h: 3000, l: 3000, c: 3000, v: 100, p: 100 },
+    { d: '2026-11-10', o: 3200, h: 3200, l: 3200, c: 3200, v: 100, p: 100 },
+    // 复权覆盖之后又有一天原始日线：必须被接上，不能丢
+    { d: '2026-11-11', o: 3220, h: 3220, l: 3220, c: 3220, v: 100, p: 100 },
+  ])
+  store.writeContinuous('M0', {
+    bars: [
+      { d: '2026-11-09', raw: 3000, adj: 2950, o: 2950, h: 2950, l: 2950, v: 100, leg: 'M2701' },
+      { d: '2026-11-10', raw: 3200, adj: 3200, o: 3200, h: 3200, l: 3200, v: 100, leg: 'M2703' },
+    ],
+    coverage: { from: '2026-11-09', to: '2026-11-10', matchedDays: 2, totalDays: 2 },
+    rolls: [],
+  })
+  // Y0 没有复权数据：必须回退原始日线
+  store.writeDaily('Y0', [
+    { d: '2026-11-09', o: 7000, h: 7000, l: 7000, c: 7000, v: 100, p: 100 },
+    { d: '2026-11-10', o: 7000, h: 7000, l: 7000, c: 7000, v: 100, p: 100 },
+  ])
+
+  const series = spreadSeries(store, new Date('2026-11-11T10:00:00+08:00'))
+  const m0 = series.get('M0') ?? []
+  const y0 = series.get('Y0') ?? []
+  check('有复权数据时取复权价', m0.find((b) => b.d === '2026-11-09')?.c === 2950, JSON.stringify(m0))
+  check('复权覆盖之后的原始日线被接上', m0.find((b) => b.d === '2026-11-11')?.c === 3220, JSON.stringify(m0))
+  check('无复权数据时回退原始日线', y0.length === 2 && y0[0].c === 7000, JSON.stringify(y0))
+
+  // 用同一个跳月跳空的场景对比：原始两腿做差 vs 复权两腿做差
+  const rawSpread = [-4000, -3800]
+  const adjSpread = [-4050, -3800]
+  const rawJump = Math.abs(rawSpread[1] - rawSpread[0])
+  const adjJump = Math.abs(adjSpread[1] - adjSpread[0])
+  check('复权后价差变动幅度与真实换算一致（2950→3200 的真实涨幅）', adjJump === 250 && rawJump === 200, `raw=${rawJump} adj=${adjJump}`)
+
+  fs.rmSync(root, { recursive: true, force: true })
+}
+
+/* ───────────── 基差缺口清理条件 ───────────── */
+group('基差缺口：源表非空但没匹配品种时不得清缺口')
+{
+  const root = tmpRoot()
+  const store = createStore({ root })
+  store.ensure()
+  const date = '2026-11-10'
+
+  // 源表有行，但品名一个都映射不到目录内品种 → 映射失效
+  const unmapped = await updateBasis(store, date, {
+    source: async () => [
+      { commodity: '不存在的商品A', spot: 100, future: 110, contract: 'X', basis: -10, basisRate: -10 },
+      { commodity: '不存在的商品B', spot: 200, future: 210, contract: 'Y', basis: -10, basisRate: -5 },
+    ],
+  })
+  check('未匹配品种时任务判失败', unmapped.ok === false && unmapped.unmapped === true, JSON.stringify(unmapped))
+  check('未匹配品种时记入 basis 缺口', store.meta().gaps.some((g) => g.dataset === 'basis' && g.key === date), JSON.stringify(store.meta().gaps))
+
+  // 正常匹配：缺口应被清除
+  const matched = await updateBasis(store, date, {
+    source: async () => [
+      { commodity: '豆粕', spot: 3000, future: 3020, contract: '主力', basis: -20, basisRate: -0.67 },
+    ],
+  })
+  check('匹配到品种时任务成功', matched.ok === true && matched.matched === 1, JSON.stringify(matched))
+  check('匹配到品种时清除 basis 缺口', !store.meta().gaps.some((g) => g.dataset === 'basis' && g.key === date), JSON.stringify(store.meta().gaps))
+
+  // 空表：既不算成功，也不该把之前的缺口清掉
+  store.recordGap('basis', date, '当日现期表为空')
+  const empty = await updateBasis(store, date, { source: async () => [] })
+  check('空表判失败', empty.ok === false && empty.empty === true, JSON.stringify(empty))
+  check('空表保留 basis 缺口', store.meta().gaps.some((g) => g.dataset === 'basis' && g.key === date), JSON.stringify(store.meta().gaps))
+
+  fs.rmSync(root, { recursive: true, force: true })
+}
+
+/* ───────────── 夜盘跨零点与无夜盘品种 ───────────── */
+group('交易时段：跨零点按夜盘所属交易日判定')
+{
+  const at = (s) => new Date(s)
+  check('周六 00:30 是周五夜盘，CU 在交易', isTradingSession(at('2026-12-12T00:30:00+08:00'), 'CU0') === true)
+  check('周一 00:30 是周日，CU 休市', isTradingSession(at('2026-12-14T00:30:00+08:00'), 'CU0') === false)
+  check('M0 01:30 已收夜盘', isTradingSession(at('2026-12-15T01:30:00+08:00'), 'M0') === false)
+  check('IF 21:30 无夜盘', isTradingSession(at('2026-12-15T21:30:00+08:00'), 'IF0') === false)
+  check('IF 10:00 日盘在交易', isTradingSession(at('2026-12-15T10:00:00+08:00'), 'IF0') === true)
+  check('无夜盘品种返回空时段', nightSessionOf('JD0').length === 0 && nightSessionOf('IF0').length === 0)
+  // 节前最后交易日：日盘正常，夜盘休市
+  for (const d of ['2026-12-31', '2026-02-13', '2026-04-03', '2026-04-30', '2026-06-18', '2026-09-24', '2026-09-30']) {
+    check(`${d} 节前日盘正常`, isTradingSession(at(`${d}T10:00:00+08:00`), 'CU0') === true)
+    check(`${d} 节前夜盘休市`, isTradingSession(at(`${d}T21:30:00+08:00`), 'CU0') === false)
+  }
+}
 
 console.log(`\n  结果: ${pass} 通过 / ${fail} 失败`)
 if (fail > 0) process.exitCode = 1

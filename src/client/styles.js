@@ -35,6 +35,9 @@
       .bw-fresh{font-size:11px;color:var(--dsw-alias-label-quaternary,#6b7280);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:42%}
       .bw-stale{font-size:11px;padding:4px 10px;border-radius:6px;margin:0 0 8px;
         background:rgba(240,180,80,.12);color:#d8a657;border:1px solid rgba(240,180,80,.3)}
+      /* 复权序列落后日线：页面现价与统计区间不同期，必须显式提示 */
+      .bw-lag{font-size:11px;padding:4px 10px;border-radius:6px;margin:0 0 8px;
+        background:rgba(240,180,80,.12);color:#d8a657;border:1px solid rgba(240,180,80,.3)}
       .bw-btn{border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));background:transparent;
         color:inherit;font:inherit;font-size:12px;padding:4px 9px;border-radius:6px;cursor:pointer}
       .bw-btn:hover{border-color:var(--dsw-alias-border-l1,rgba(255,255,255,.2))}

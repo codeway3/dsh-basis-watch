@@ -1,6 +1,6 @@
 {
   "name": "dsh-basis-watch",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Basis Watch: a local-first dashboard for basis/discount, cross-variety spreads, term structure and warehouse receipts across China's oilseed complex and CFFEX index/treasury futures, packaged as a DSH plugin.",
   "type": "module",
   "main": "index.js",
@@ -23,7 +23,7 @@
     },
     "compatibility": {
       "dshReleases": {
-        "0.2.2-rc.5": "compatible"
+        "0.3.0-rc.2": "compatible"
       }
     }
   },
@@ -40,11 +40,11 @@
     "LICENSE"
   ],
   "engines": {
-    "node": ">=22",
-    "dsh": "0.2.2-rc.5"
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": "0.3.0-rc.2"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh": "0.2.2-rc.5"
+    "@deepseek-ai/dsh": "0.3.0-rc.2"
   },
   "license": "MIT",
   "repository": {

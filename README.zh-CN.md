@@ -4,7 +4,7 @@
 
 一个 DSH（DeepSeek Harness）插件：把公开的行情源变成**本地优先**的 **基差/贴水、跨品种价差、期限结构与注册仓单**观察台。
 
-当前发布版本 **0.2.1**，变更记录见 [CHANGELOG](CHANGELOG.md)。
+当前发布版本 **0.2.2**，变更记录见 [CHANGELOG](CHANGELOG.md)。
 
 目前十个板块（76 个品种，含氢氧化锂）：
 
@@ -60,7 +60,7 @@ cd dsh-basis-watch
 dsh plugin --profile web add link:$PWD
 ```
 
-需要 **DSH 0.2.2-rc.5**、**Node.js ≥ 22**；无运行时依赖，`react` 由宿主提供。安装后重启
+需要 **DSH 0.3.0-rc.2**、**Node.js 24.22.3+ / 26.13.1+**；无运行时依赖，`react` 由宿主提供。安装后重启
 `dsh web`。
 
 数据落在仓库之外：`<DSH_HOME>/dsh-basis-watch/data/`

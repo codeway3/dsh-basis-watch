@@ -135,6 +135,9 @@ window.__ModuleLoader__.load({
       .bw-fresh{font-size:11px;color:var(--dsw-alias-label-quaternary,#6b7280);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:42%}
       .bw-stale{font-size:11px;padding:4px 10px;border-radius:6px;margin:0 0 8px;
         background:rgba(240,180,80,.12);color:#d8a657;border:1px solid rgba(240,180,80,.3)}
+      /* 复权序列落后日线：页面现价与统计区间不同期，必须显式提示 */
+      .bw-lag{font-size:11px;padding:4px 10px;border-radius:6px;margin:0 0 8px;
+        background:rgba(240,180,80,.12);color:#d8a657;border:1px solid rgba(240,180,80,.3)}
       .bw-btn{border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));background:transparent;
         color:inherit;font:inherit;font-size:12px;padding:4px 9px;border-radius:6px;cursor:pointer}
       .bw-btn:hover{border-color:var(--dsw-alias-border-l1,rgba(255,255,255,.2))}
@@ -1270,6 +1273,8 @@ window.__ModuleLoader__.load({
       const isEnergy = basis.mode === 'energy'
       const noBasis = basis.mode === 'none'
       const basisName = v.basisLabel ?? (isIndexBasis ? '贴水' : isEnergy ? '内外价差' : '基差')
+      // 复权序列落后主连日线的交易日数：>3 说明页面现价与统计区间已经不同期
+      const lagDays = Number(data.continuous?.lagDays ?? 0)
       // 原油按元/桶报价，燃料油按元/吨
       const basisUnit = isIndexBasis || v.board === 'other' ? '点' : v.code === 'SC0' ? '元/桶' : '元/吨'
       return h(
@@ -1287,7 +1292,7 @@ window.__ModuleLoader__.load({
           'div',
           { className: 'bw-caliber' },
           data.price?.caliber?.stats === 'adjusted'
-            ? `口径：分位/K 线=主连真实报价；回撤/波动=复权连续（比例复权，${data.continuous?.rolls ?? 0} 次换月，${data.price.caliber.coverage} 起）`
+            ? `口径：分位/K 线=主连真实报价；回撤/波动=复权连续（比例复权，${data.continuous?.rolls ?? 0} 次换月，${data.price.caliber.coverage} 起${data.continuous?.to ? ` 至 ${data.continuous.to}` : ''}）`
             : '口径：全部使用主连真实报价（无合约数据，回撤/波动含换月跳空）',
           stats.from ? `　统计区间 ${stats.from} ~ ${stats.to}（${stats.sample} 个交易日）` : '',
           isEnergy
@@ -1303,6 +1308,14 @@ window.__ModuleLoader__.load({
                   : '',
         ),
         stale ? h('div', { className: 'bw-stale' }, `刷新失败（${error ?? '网络错误'}），下面显示的是上一次成功读取的数据`) : null,
+        lagDays > 3
+          ? h(
+              'div',
+              { className: 'bw-lag' },
+              `复权序列落后日线 ${lagDays} 个交易日（复权至 ${data.continuous?.to}，日线已到 ${data.continuous?.dailyTo}）：`
+              + '回撤/波动/季节曲线只统计到复权末日，与上方现价不同期',
+            )
+          : null,
         h(
           'div',
           { className: 'bw-grid' },
@@ -1315,7 +1328,7 @@ window.__ModuleLoader__.load({
               h('span', { className: 'bw-card-title' }, '关键数字'),
               h('span', { className: 'bw-card-sub' }, data.price?.caliber?.stats === 'adjusted' ? '回撤/波动=复权口径' : ''),
             ),
-            h(Kv, { k: '最新收盘', v: fmt(stats.last, 0) + (stats.to ? `（${stats.to}）` : '') }),
+            h(Kv, { k: '最新收盘', v: fmt(data.price.last, 0) + (data.price.date ? `（${data.price.date}）` : '') }),
             h(Kv, { k: '区间高低', v: `${fmt(stats.low, 0)} – ${fmt(stats.high, 0)}` }),
             h(Kv, { k: '最大回撤', v: pct(stats.maxDrawdown) }),
             h(Kv, { k: '20日波动', v: Number.isFinite(stats.vol20) ? stats.vol20.toFixed(1) + '%' : '—' }),
@@ -1918,6 +1931,7 @@ window.__ModuleLoader__.load({
             { className: 'bw-legend' },
             h('span', null, 'z 值 = 当前值偏离近 3 年均值的标准差倍数；|z| > 2 通常视为统计上的异常。'),
             h('span', null, '分位是"当前值在近 3 年同一条价差序列中的位置"，只描述统计位置，不构成交易建议。'),
+            h('span', null, '跨品种价差两条腿都用量比复权连续序列：换月跳空已消除，但历史绝对价差会被比例缩放，不能与当前值直接比大小；分位/z 仅作统计参考。'),
           ),
         ) : null,
       )

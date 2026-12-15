@@ -5,7 +5,7 @@ English | [简体中文](README.zh-CN.md)
 A DSH (DeepSeek Harness) plugin that turns public market feeds into a **local-first dashboard**
 for **basis / discount**, **cross-variety spreads**, **term structure** and **warehouse receipts**.
 
-Release: **0.2.1** — see [CHANGELOG](CHANGELOG.md).
+Release: **0.2.2** — see [CHANGELOG](CHANGELOG.md).
 
 Ten boards ship today (76 varieties, including lithium hydroxide):
 
@@ -79,7 +79,7 @@ cd dsh-basis-watch
 dsh plugin --profile web add link:$PWD
 ```
 
-Requires **DSH 0.2.2-rc.5** and **Node.js ≥ 22**. No runtime dependencies; `react` is provided by
+Requires **DSH 0.3.0-rc.2** and **Node.js 24.22.3+ / 26.13.1+**. No runtime dependencies; `react` is provided by
 the host. Restart `dsh web` after installing.
 
 Data lives outside the repository, under `<DSH_HOME>/dsh-basis-watch/data/`
@@ -105,15 +105,18 @@ Data lives outside the repository, under `<DSH_HOME>/dsh-basis-watch/data/`
 
 | Item | How it is computed | Known limitation |
 |---|---|---|
-| Continuous contract | main contract inferred from contract bars, **ratio back-adjusted** (`lib/continuous.js`) | rescales historical levels, so it is **not** used for price percentiles |
+| Continuous contract | main contract inferred from contract bars, **ratio back-adjusted** (`lib/continuous.js`); rebuilt automatically after the close job, and rebuilt before the adjustment audit | rescales historical levels, so it is **not** used for price percentiles |
+| Continuous freshness | `continuous.coverage.to` vs the daily series' last date; `lagDays` > 3 is reported as stale by `op=status` and shown as a warning bar in the detail page | a lagging rebuild (upstream failure) keeps the old series until the next successful close job |
 | Price percentile / candles | **raw main-contract quotes**, 1/3/5/10y windows; windows with < 75 % of samples marked "insufficient" | real roll gaps remain |
 | Max drawdown / volatility | ratio-adjusted series, restricted to the covered window (≈ 4.8 years) | shorter history than the 10y percentile |
 | Seasonality | percent change from each year's first close; scaling cancels out, adjustment removes in-year roll gaps | only ~5 year points, so the band degrades from p10–p90 to p25–p75 |
 | Basis | 100ppi spot vs the **specific contract** (e.g. 2611), not the continuous series | differs from the main-contract price (≈ 94 CNY in Nov 2026) |
+| Cross-variety spread (spreads page) | both legs use the **adjusted** continuous series; bars after the adjusted coverage are appended from the raw main-contract dailies | the adjusted part keeps the back-adjusted level, so absolute spread levels differ slightly from the raw main-contract difference |
 | Index-futures discount (CFFEX) | future close − index close, annualized by natural days to the main contract's third-Friday expiry | dividend season (Jun–Aug) makes the discount jump; percentile is of the historical discount series |
 | Treasury futures basis | not computed | requires CTD/IRR from deliverable bonds, no free feed; only term structure and calendar spreads are shown |
 | Conversion spread (oil chemicals / new energy) | product − conversion factor × input; 3-year percentile/z; 2σ signal filtered by round-trip cost | conversion factors and costs are estimates; no funding/storage/delivery/tax; LI needs ≥20 common days before a percentile exists |
 | Trading calendar | built-in 2024–2027 CN holidays; scheduling uses Asia/Shanghai | 2028+ is approximated by weekdays and flagged via `/status` |
+| Night session | per-variety end time: 01:00 for CU/AL/ZN/PB/NI/SN/SS/BC/AO/AD, 02:30 for AU/AG/SC, 23:00 for the rest | varieties with no night session are treated as closed for the whole night |
 | Data time | `asOf` = source timestamp, `fetchedAt` = our fetch time | quotes refresh every 15 min, basis once per trading day |
 
 ## CLI (works without the DSH host)
@@ -131,12 +134,19 @@ node scripts/collect.mjs --rebuild-continuous
 Every write goes through a cross-process lock (`job` for incremental work, `backfill` for long
 backfills) and a per-dataset state machine, so the scheduler, HTTP API and CLI can run side by side.
 
+The close job (`--update --mode=close`) rebuilds the ratio-adjusted continuous series after the daily
+bars land and then audits its coverage; if the rebuilt series lags the daily series by more than three
+trading days, the run is reported as stale instead of silently serving an old adjusted history.
+
 ## HTTP API
 
 ```
 GET /basis-watch/api?op=status | overview | detail&code=M0 | spreads | term&code=M0 | news
 GET /basis-watch/api?op=update&mode=intraday|close | bootstrap&years=2 | basis&date=...&force=1
 ```
+
+`op=status` also returns `continuous` — the adjusted series' coverage (`from`/`to`), the daily series'
+last date and the `lagDays` between them; the detail page shows the same lag as a warning bar.
 
 `op=term` picks contracts by **open interest** (top 5 by default), pairs **any two** delivery months and
 returns spread (near − far, the exchange combo-order convention), spread rate, annualized carry and the

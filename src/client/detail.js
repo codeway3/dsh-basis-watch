@@ -14,6 +14,8 @@
       const isEnergy = basis.mode === 'energy'
       const noBasis = basis.mode === 'none'
       const basisName = v.basisLabel ?? (isIndexBasis ? '贴水' : isEnergy ? '内外价差' : '基差')
+      // 复权序列落后主连日线的交易日数：>3 说明页面现价与统计区间已经不同期
+      const lagDays = Number(data.continuous?.lagDays ?? 0)
       // 原油按元/桶报价，燃料油按元/吨
       const basisUnit = isIndexBasis || v.board === 'other' ? '点' : v.code === 'SC0' ? '元/桶' : '元/吨'
       return h(
@@ -31,7 +33,7 @@
           'div',
           { className: 'bw-caliber' },
           data.price?.caliber?.stats === 'adjusted'
-            ? `口径：分位/K 线=主连真实报价；回撤/波动=复权连续（比例复权，${data.continuous?.rolls ?? 0} 次换月，${data.price.caliber.coverage} 起）`
+            ? `口径：分位/K 线=主连真实报价；回撤/波动=复权连续（比例复权，${data.continuous?.rolls ?? 0} 次换月，${data.price.caliber.coverage} 起${data.continuous?.to ? ` 至 ${data.continuous.to}` : ''}）`
             : '口径：全部使用主连真实报价（无合约数据，回撤/波动含换月跳空）',
           stats.from ? `　统计区间 ${stats.from} ~ ${stats.to}（${stats.sample} 个交易日）` : '',
           isEnergy
@@ -47,6 +49,14 @@
                   : '',
         ),
         stale ? h('div', { className: 'bw-stale' }, `刷新失败（${error ?? '网络错误'}），下面显示的是上一次成功读取的数据`) : null,
+        lagDays > 3
+          ? h(
+              'div',
+              { className: 'bw-lag' },
+              `复权序列落后日线 ${lagDays} 个交易日（复权至 ${data.continuous?.to}，日线已到 ${data.continuous?.dailyTo}）：`
+              + '回撤/波动/季节曲线只统计到复权末日，与上方现价不同期',
+            )
+          : null,
         h(
           'div',
           { className: 'bw-grid' },
@@ -59,7 +69,7 @@
               h('span', { className: 'bw-card-title' }, '关键数字'),
               h('span', { className: 'bw-card-sub' }, data.price?.caliber?.stats === 'adjusted' ? '回撤/波动=复权口径' : ''),
             ),
-            h(Kv, { k: '最新收盘', v: fmt(stats.last, 0) + (stats.to ? `（${stats.to}）` : '') }),
+            h(Kv, { k: '最新收盘', v: fmt(data.price.last, 0) + (data.price.date ? `（${data.price.date}）` : '') }),
             h(Kv, { k: '区间高低', v: `${fmt(stats.low, 0)} – ${fmt(stats.high, 0)}` }),
             h(Kv, { k: '最大回撤', v: pct(stats.maxDrawdown) }),
             h(Kv, { k: '20日波动', v: Number.isFinite(stats.vol20) ? stats.vol20.toFixed(1) + '%' : '—' }),
