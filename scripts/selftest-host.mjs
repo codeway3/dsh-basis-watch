@@ -90,7 +90,7 @@ const call = (url) =>
 console.log('\n  路由')
 const status = await call('/basis-watch/api?op=status')
 check('status 返回 ok', status.ok === true)
-check('status 含 76 个品种目录', status.catalog?.length === 76, `n=${status.catalog?.length}`)
+check('status 含 77 个品种目录', status.catalog?.length === 77, `n=${status.catalog?.length}`)
 check('status 含 10 个板块定义', Array.isArray(status.boards) && status.boards.map((b) => b.id).join(',') === 'oil,black,chem,nonferrous,precious,energy,agri,newenergy,other,cffex', JSON.stringify(status.boards?.map((b) => b.id)))
 const so0 = status.catalog?.find((v) => v.code === 'SO0')
 const so0Listed = Date.now() >= Date.parse('2026-11-12T00:00:00+08:00')
@@ -99,7 +99,7 @@ check('status 含数据覆盖块', status.coverage !== undefined && typeof statu
 
 const overview = await call('/basis-watch/api?op=overview')
 check('overview 返回 ok', overview.ok === true)
-check('overview 含 76 个品种', overview.rows?.length === 76, `n=${overview.rows?.length}`)
+check('overview 含 77 个品种', overview.rows?.length === 77, `n=${overview.rows?.length}`)
 check('overview 返回板块定义', overview.boards?.length === 10)
 check('中金所股指行有 basisMode 口径', overview.rows?.find((r) => r.code === 'IF0')?.basis === null && overview.rows?.find((r) => r.code === 'IF0')?.board === 'cffex')
 check('空库时价格为 null', overview.rows?.[0]?.price === null)

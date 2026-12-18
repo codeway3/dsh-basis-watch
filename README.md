@@ -7,14 +7,14 @@ for **basis / discount**, **cross-variety spreads**, **term structure** and **wa
 
 Release: **0.2.2** — see [CHANGELOG](CHANGELOG.md).
 
-Ten boards ship today (76 varieties, including lithium hydroxide):
+Ten boards ship today (77 varieties, including lithium hydroxide and corrugated medium CM):
 
 - **油脂油料 (oilseeds)** — soybean meal / soybean oil / palm oil / rapeseed oil / rapeseed meal /
   soybean No.1 / soybean No.2 / sunflower oil: basis = spot − futures, plus receipts.
 - **黑色 (ferrous)** — rebar RB, hot-rolled coil HC, iron ore I, coke J, ferrosilicon SF,
   silicomanganese SM, stainless SS: spot − futures, receipts, 螺矿比 / 卷螺差.
 - **能化 (chemicals)** — PTA, methanol, urea, soda ash, PX, polyester staple fibre, bottle chip,
-  PE, PP, PVC, MEG, styrene, natural rubber, TSR20, pulp, pure benzene, butadiene rubber,
+  PE, PP, PVC, MEG, styrene, natural rubber, TSR20, pulp, corrugated medium (CM), pure benzene, butadiene rubber,
   float glass, caustic soda, bitumen, propylene.
 - **有色 (non-ferrous)** — copper / aluminium / zinc / nickel / tin / lead / alumina / international copper /
   cast aluminium alloy.
@@ -30,6 +30,9 @@ Ten boards ship today (76 varieties, including lithium hydroxide):
 - **中金所 (CFFEX)** — index futures IF/IH/IC/IM (basis = futures − index, i.e. a discount, with
   annualized carry) and treasury futures T/TF/TS/TL (term structure and calendar spreads only;
   a real bond basis needs CTD/IRR, which no free feed provides).
+
+Corrugated medium CM (listed 2026-12-18) has no free spot feed wired in yet: quotes, term structure and
+calendar spreads are available, while the basis field is explicitly marked as not calculated.
 
 Where the spot feed is not comparable the variety still ships, but its basis is explicitly empty with a
 reason (e.g. caustic soda dry basis, TSR20 bonded quote, apples/red dates without a free spot source).
@@ -79,7 +82,7 @@ cd dsh-basis-watch
 dsh plugin --profile web add link:$PWD
 ```
 
-Requires **DSH 0.3.0-rc.2** and **Node.js 24.22.3+ / 26.13.1+**. No runtime dependencies; `react` is provided by
+Requires **DSH `^0.3.0-rc.2`** (0.3.x) and **Node.js 24.22.3+ / 26.13.1+**. No runtime dependencies; `react` is provided by
 the host. Restart `dsh web` after installing.
 
 Data lives outside the repository, under `<DSH_HOME>/dsh-basis-watch/data/`
